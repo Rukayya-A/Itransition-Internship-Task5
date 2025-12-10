@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Mine Output Dashboard</title>
+  <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/11.8.0/math.min.js"></script>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; background: #f7f9fc; }
+    h2 { margin-bottom: 10px; }
+
+    #controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+      background: #fff;
+      padding: 15px;
+      border-radius: 8px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+    }
+    #controls label {
+      font-weight: bold;
+      display: block;
+      margin-bottom: 4px;
+    }
+    #controls input, #controls select, #controls button {
+      width: 100%;
+      padding: 8px;
+      border-radius: 6px;
+      border: 1px solid #ccd;
+      font-size: 14px;
+      background: #fff;
+    }
+    #controls button.primary {
+      background-color: #0078d4;
+      color: white;
+      border: none;
+      cursor: pointer;
+      font-weight: bold;
+    }
+    #controls button.primary:hover { background-color: #005a9e; }
+    #controls button.secondary {
+      background-color: #e1e1e1;
+      color: #333;
+      border: none;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    #controls button.secondary:hover { background-color: #ccc; }
+
+    #advanced {
+      margin-bottom: 20px;
+      background: #fff;
+      padding: 15px;
+      border-radius: 8px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+    }
+    #advanced .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+      gap: 12px;
+    }
+    .hidden { display: none; }
+
+    #chart {
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      padding: 10px;
+      background: #fff;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+      min-height: 420px;
+    }
+
+    #stats {
+      margin-top: 20px;
+      font-size: 14px;
+      background: #fff;
+      padding: 15px;
+      border-radius: 8px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+    }
+    #stats h3 { margin: 0 0 10px 0; }
+    #stats table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    #stats th, #stats td {
+      border: 1px solid #ccc;
+      padding: 8px 10px;
+    }
+    #stats th {
+      background: #f0f0f0;
+      text-align: left;
+      width: 60%;
+    }
+    #stats td { text-align: right; }
+
+    #loading {
+      margin-top: 10px;
+      font-size: 13px;
+      color: #555;
+    }
+  </style>
+</head>
+<body>
+  <h2>Mine Output Dashboard</h2>
+
+  <div id="controls">
+    <div>
+      <label for="mineSelect">Mine</label>
+      <select id="mineSelect"></select>
+    </div>
+
+    <!-- Date range controls -->
+    <div>
+      <label for="startDate">Start date</label>
+      <input type="date" id="startDate">
+    </div>
+    <div>
+      <label for="endDate">End date</label>
+      <input type="date" id="endDate">
+    </div>
+
+    <div>
+      <label for="chartType">Chart type</label>
+      <select id="chartType">
+        <option value="line">Line</option>
+        <option value="bar">Bar</option>
+        <option value="stacked">Stacked</option>
+      </select>
+    </div>
+
+    <div>
+      <label for="trendDegree">Trendline degree</label>
+      <select id="trendDegree">
+        <option value="1">Linear</option>
+        <option value="2">Quadratic</option>
+        <option value="3">Cubic</option>
+        <option value="4">Quartic</option>
+      </select>
+    </div>
+
+    <div>
+      <button id="updateBtn" class="primary">Update chart</button>
+    </div>
+    <div>
+      <button id="pdfBtn" class="secondary">Generate PDF report</button>
+    </div>
+
+    <div style="grid-column: span 2;">
+      <button id="toggleAdvanced" class="secondary">Toggle Advanced Settings</button>
+    </div>
+  </div>
+
+  <div id="advanced" class="hidden">
+    <h3>Advanced settings</h3>
+    <div class="grid">
+      <div>
+        <label for="iqrK">IQR k</label>
+        <input type="number" id="iqrK" value="1.5" step="0.1">
+      </div>
+      <div>
+        <label for="zScore">Z-score</label>
+        <input type="number" id="zScore" value="3.0" step="0.1">
+      </div>
+      <div>
+        <label for="maWindow">MA window</label>
+        <input type="number" id="maWindow" value="3">
+      </div>
+      <div>
+        <label for="maPct">MA % threshold</label>
+        <input type="number" id="maPct" value="30">
+      </div>
+      <div>
+        <label for="grubbsAlpha">Grubbs alpha</label>
+        <input type="number" id="grubbsAlpha" value="0.05" step="0.01">
+      </div>
+      <div>
+        <label for="grubbsIter">Grubbs iterations</label>
+        <input type="number" id="grubbsIter" value="5">
+      </div>
+    </div>
+  </div>
+
+  <div id="chart"></div>
+  <div id="loading" class="hidden">Updating chart…</div>
+  <div id="stats"></div>
+
+  <script>
+    const loadingEl = document.getElementById('loading');
+    document.getElementById('toggleAdvanced').addEventListener('click', () => {
+      document.getElementById('advanced').classList.toggle('hidden');
+    });
+
+    async function fetchData() {
+      const iqrK = document.getElementById("iqrK").value;
+      const zScore = document.getElementById("zScore").value;
+      const maWindow = document.getElementById("maWindow").value;
+      const maPct = document.getElementById("maPct").value;
+      const grubbsAlpha = document.getElementById("grubbsAlpha").value;
+      const grubbsIter = document.getElementById("grubbsIter").value;
+      const startDate = document.getElementById("startDate").value;
+      const endDate = document.getElementById("endDate").value;
+
+      const url = `/analyze?iqr_k=${iqrK}&z=${zScore}&ma_window=${maWindow}&ma_pct=${maPct}&grubbs_alpha=${grubbsAlpha}&grubbs_iter=${grubbsIter}&start_date=${startDate}&end_date=${endDate}`;
+      const res = await fetch(url);
+      return res.json();
+    }
+
+    function polyTrend(y, degree) {
+      const n = y.length;
+      const x = [...Array(n).keys()];
+      const X = x.map(xi => Array.from({ length: degree + 1 }, (_, j) => Math.pow(xi, j)));
+      const XT = math.transpose(X);
+      const XTX = math.multiply(XT, X);
+      const XTy = math.multiply(XT, y);
+      const coeffs = math.lusolve(XTX, XTy).map(c => c[0]);
+      return x.map(xi => coeffs.reduce((sum, c, j) => sum + c * Math.pow(xi, j), 0));
+    }
+
+    async function updateChart() {
+      loadingEl.classList.remove('hidden');
+      const data = await fetchData();
+      const dates = data.dates;
+      const mine = document.getElementById("mineSelect").value;
+      const chartType = document.getElementById("chartType").value;
+      const trendDegree = parseInt(document.getElementById("trendDegree").value);
+
+      // If mine selection is empty (first load), default to Total or first
+      const selectedMine = mine || (data.mines.includes("Total") ? "Total" : data.mines[0]);
+      if (!mine) document.getElementById("mineSelect").value = selectedMine;
+
+      const y = data.raw[selectedMine];
+      const outlierMask = data.results[selectedMine].any_outlier;
+
+      let traces = [];
+
+      if (chartType === "stacked") {
+        const mines = data.mines.filter(m => m !== "Total");
+        traces = mines.map((m, i) => ({
+          x: dates,
+          y: data.raw[m],
+          type: "bar",
+          name: m
+        }));
+        Plotly.newPlot("chart", traces, {
+          barmode: "stack",
+          title: "Stacked Output (All Mines)",
+          xaxis: { title: "Date" },
+          yaxis: { title: "Output" },
+          legend: { orientation: "h", y: -0.2 }
+        });
+      } else {
+        if (chartType === "bar") {
+          traces.push({
+            x: dates,
+            y: y,
+            type: "bar",
+            name: selectedMine,
+            marker: { color: "#1f77b4" }
+          });
+          const outX = dates.filter((_, i) => outlierMask[i]);
+          const outY = y.filter((_, i) => outlierMask[i]);
+          if (outX.length) {
+            traces.push({
+              x: outX,
+              y: outY,
+              type: "bar",
+              name: "Outliers",
+              marker: { color: "#d62728" }
+            });
+          }
+        } else {
+          const normalX = dates.filter((_, i) => !outlierMask[i]);
+          const normalY = y.filter((_, i) => !outlierMask[i]);
+          if (normalX.length) {
+            traces.push({
+              x: normalX,
+              y: normalY,
+              mode: "lines+markers",
+              name: selectedMine,
+              line: { color: "#1f77b4" },
+              marker: { color: "#1f77b4", size: 6 }
+            });
+          }
+          const outX = dates.filter((_, i) => outlierMask[i]);
+          const outY = y.filter((_, i) => outlierMask[i]);
+          if (outX.length) {
+            traces.push({
+              x: outX,
+              y: outY,
+              mode: "markers",
+              name: "Outliers",
+              marker: { color: "#d62728", size: 10 }
+            });
+          }
+        }
+
+        // Polynomial trendline
+        if (y.length >= (trendDegree + 1)) {
+          const trendY = polyTrend(y, trendDegree);
+          traces.push({
+            x: dates,
+            y: trendY,
+            mode: "lines",
+            name: `Trendline (deg ${trendDegree})`,
+            line: { color: "#2ca02c", dash: "dash" }
+          });
+        }
+
+        Plotly.newPlot("chart", traces, {
+          title: selectedMine + " Output",
+          xaxis: { title: "Date" },
+          yaxis: { title: "Output" },
+          legend: { orientation: "h", y: -0.2 }
+        });
+      }
+
+      // Stats panel (mean, std, median, IQR)
+      const stats = data.results[selectedMine].stats;
+      const statsDiv = document.getElementById("stats");
+      statsDiv.innerHTML = `
+        <h3>${selectedMine} Statistics</h3>
+        <table>
+          <tr><th>Mean daily output</th><td>${stats.mean.toFixed(2)}</td></tr>
+          <tr><th>Standard deviation</th><td>${stats.std.toFixed(2)}</td></tr>
+          <tr><th>Median</th><td>${stats.median.toFixed(2)}</td></tr>
+          <tr><th>Interquartile range</th><td>${stats.iqr.toFixed(2)}</td></tr>
+        </table>
+      `;
+      loadingEl.classList.add('hidden');
+    }
+
+    document.getElementById("updateBtn").addEventListener("click", updateChart);
+
+    document.getElementById("pdfBtn").addEventListener("click", () => {
+      const iqrK = document.getElementById("iqrK").value;
+      const zScore = document.getElementById("zScore").value;
+      const maWindow = document.getElementById("maWindow").value;
+      const maPct = document.getElementById("maPct").value;
+      const grubbsAlpha = document.getElementById("grubbsAlpha").value;
+      const grubbsIter = document.getElementById("grubbsIter").value;
+      const startDate = document.getElementById("startDate").value;
+      const endDate = document.getElementById("endDate").value;
+      const chartType = document.getElementById("chartType").value;
+      const trendDegree = document.getElementById("trendDegree").value;
+
+      const url = `/report?iqr_k=${iqrK}&z=${zScore}&ma_window=${maWindow}&ma_pct=${maPct}&grubbs_alpha=${grubbsAlpha}&grubbs_iter=${grubbsIter}&start_date=${startDate}&end_date=${endDate}&chartType=${chartType}&trendDegree=${trendDegree}`;
+      window.location.href = url;
+    });
+
+    // Initial load
+    fetch("/analyze").then(res => res.json()).then(data => {
+      const mines = data.mines;
+      const select = document.getElementById("mineSelect");
+      mines.forEach(m => {
+        const opt = document.createElement("option");
+        opt.value = m;
+        opt.textContent = m;
+        select.appendChild(opt);
+      });
+      const hasTotal = mines.includes("Total");
+      select.value = hasTotal ? "Total" : mines[0];
+      updateChart();
+    });
+  </script>
+</body>
+</html>
