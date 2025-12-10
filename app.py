@@ -396,11 +396,11 @@ def report_endpoint():
 
 
 # -----------------------------
-# New dashboard route
+# Dashboard route
 # -----------------------------
 @app.route("/")
-def dashboard():
-    return send_file("dashboard.html")
+def index():
+    return send_file("index.html")
 
 # -----------------------------
 # Run server
